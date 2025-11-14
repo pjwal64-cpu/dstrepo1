@@ -29,23 +29,25 @@ test:
   only:
     - main
 
-	variables:
-  	IMAGE_TAG: $CI_REGISTRY_IMAGE:$CI_COMMIT_SHORT_SHA
-  	DOCKER_HOST: tcp://docker:2375   
-	
-	# -------------------------
-	# 3️⃣ BUILD DOCKER IMAGE
-	# -------------------------
-	docker_build:
-  	stage: docker
-  	image: docker:latest
-  	services:
-    	- docker:dind
-  	script:
-  
+# -------------------------
+# GLOBAL VARIABLES
+# -------------------------
+variables:
+  IMAGE_TAG: "$CI_REGISTRY_IMAGE:$CI_COMMIT_SHORT_SHA"
+  DOCKER_HOST: "tcp://docker:2375"
+
+# -------------------------
+# 3️⃣ BUILD DOCKER IMAGE
+# -------------------------
+docker_build:
+  stage: docker
+  image: docker:latest
+  services:
+    - docker:dind
+  script:
     - echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" $CI_REGISTRY --password-stdin
-    - docker build -t $IMAGE_TAG .
-    - docker push $IMAGE_TAG
+    - docker build -t "$IMAGE_TAG" .
+    - docker push "$IMAGE_TAG"
   only:
     - main
   needs:
@@ -61,8 +63,8 @@ docker_test:
     - docker:dind
   script:
     - echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" $CI_REGISTRY --password-stdin
-    - docker pull $IMAGE_TAG
-    - docker run -d --name test_container $IMAGE_TAG
+    - docker pull "$IMAGE_TAG"
+    - docker run -d --name test_container "$IMAGE_TAG"
     - sleep 30
     - docker logs test_container
     - docker exec test_container curl -f http://localhost:8081/user/details
