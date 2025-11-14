@@ -1,38 +1,79 @@
 stages:
   - build
   - test
-  - deploy
+  - docker
+  - docker_test
 
+# -------------------------
+# 1️⃣ BUILD STAGE
+# -------------------------
 build:
   stage: build
-  image: maven:3.9.9-eclipse-temurin-21
+  image: maven:3.9.9-eclipse-temurin-17
   script:
     - mvn clean package -DskipTests
   artifacts:
     paths:
       - target/*.jar
-    expire_in: 1 day
   only:
     - main
 
+# -------------------------
+# 2️⃣ TEST STAGE
+# -------------------------
 test:
   stage: test
-  image: maven:3.9.9-eclipse-temurin-21
+  image: maven:3.9.9-eclipse-temurin-17
   script:
     - mvn test
   only:
     - main
 
-deploy:
-  stage: deploy
+    # -------------------------
+	# GLOBAL VARIABLES
+	# -------------------------
+	variables:
+  	IMAGE_TAG: $CI_REGISTRY_IMAGE:$CI_COMMIT_SHORT_SHA
+  	DOCKER_HOST: tcp://docker:2375    # REQUIRED for Docker inside CI
+	
+	# -------------------------
+	# 3️⃣ BUILD DOCKER IMAGE
+	# -------------------------
+	docker_build:
+  	stage: docker
+  	image: docker:latest
+  	services:
+    	- docker:dind
+  	script:
+    # Login to GitLab container registry (uses auto GitLab variables)
+    - echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" $CI_REGISTRY --password-stdin
+
+    # Build & push the image
+    - docker build -t $IMAGE_TAG .
+    - docker push $IMAGE_TAG
+  only:
+    - main
+  needs:
+    - build
+
+# -------------------------
+# 4️⃣ TEST DOCKER IMAGE
+# -------------------------
+docker_test:
+  stage: docker_test
   image: docker:latest
   services:
     - docker:dind
-  variables:
-    DOCKER_TLS_CERTDIR: "/certs"
   script:
-    - docker build -t userdetails:latest .
-    - docker rm -f userdetails || true
-    - docker run -d --name userdetails -p 8001:8001 userdetails:latest
+    - echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" $CI_REGISTRY --password-stdin
+    - docker pull $IMAGE_TAG
+    - docker run -d --name test_container $IMAGE_TAG
+    - sleep 30
+    - docker logs test_container
+    - docker exec test_container curl -f http://localhost:8081/user/details
+    - docker stop test_container
+    - docker rm test_container
   only:
     - main
+  needs:
+    - docker_build
