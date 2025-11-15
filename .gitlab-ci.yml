@@ -3,6 +3,7 @@ stages:
   - test
   - docker_build
   - docker_test
+  - deploy
 
 variables:
   IMAGE_TAG: $CI_REGISTRY_IMAGE:$CI_COMMIT_SHORT_SHA
@@ -37,7 +38,6 @@ docker_build:
   before_script:
     - echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin $CI_REGISTRY
   script:
-    # Build & push the image
     - docker build -t $IMAGE_TAG .
     - docker push $IMAGE_TAG
   only:
@@ -57,7 +57,7 @@ docker_test:
     - docker run -d --name test_container -p 8081:8081 $IMAGE_TAG
     - sleep 30
     - docker logs test_container
-    - docker exec test_container curl -f http://localhost:8081/user/details || echo "Health check failed"
+    - docker exec test_container curl -f http://localhost:8081/user/details || { echo "Health check failed"; exit 1; }
     - docker stop test_container
     - docker rm test_container
   only:
@@ -66,17 +66,21 @@ docker_test:
     - docker_build
 
 deploy_app:
-  stage: deploy  
+  stage: deploy
   image: alpine:latest
   before_script:
     - apk add --no-cache openssh-client
     - echo "$SERVER_SSH_KEY" | tr -d '\r' > key.pem
     - chmod 600 key.pem
-    
+
   script:
-     -ssh -o StrictHostKeyChecking=no -i key.pem $SERVER_USER@$SERVER_IP << 'EOF'  
-    cd /home/ubuntu/app &&
-    .deploy.sh
-     "
+    - |
+      ssh -o StrictHostKeyChecking=no -i key.pem $SERVER_USER@$SERVER_IP << 'EOF'
+      cd /home/ubuntu/app
+      ./deploy.sh
+      EOF
+
   only:
     - main
+  needs:
+    - docker_test
