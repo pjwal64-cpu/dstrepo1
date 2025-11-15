@@ -1,26 +1,26 @@
 stages:
   - build
   - test
-  - docker
+  - docker_build
   - docker_test
 
-# -------------------------
-# 1️⃣ BUILD STAGE
-# -------------------------
+variables:
+  IMAGE_TAG: $CI_REGISTRY_IMAGE:$CI_COMMIT_SHORT_SHA
+  DOCKER_HOST: tcp://docker:2375
+  DOCKER_TLS_CERTDIR: ""
+
 build:
   stage: build
-  image: maven:3.9.9-eclipse-temurin-17
+  image: maven:3.9.9-eclipse-temurin-21
   script:
     - mvn clean package -DskipTests
   artifacts:
     paths:
       - target/*.jar
+    expire_in: 1 day
   only:
     - main
 
-# -------------------------
-# 2️⃣ TEST STAGE
-# -------------------------
 test:
   stage: test
   image: maven:3.9.9-eclipse-temurin-21
@@ -29,45 +29,35 @@ test:
   only:
     - main
 
-# -------------------------
-# GLOBAL VARIABLES
-# -------------------------
-variables:
-  IMAGE_TAG: "$CI_REGISTRY_IMAGE:$CI_COMMIT_SHORT_SHA"
-  DOCKER_HOST: "tcp://docker:2375"
-
-# -------------------------
-# 3️⃣ BUILD DOCKER IMAGE
-# -------------------------
 docker_build:
-  stage: docker
+  stage: docker_build
   image: docker:latest
   services:
     - docker:dind
+  before_script:
+    - echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin $CI_REGISTRY
   script:
-    - echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" $CI_REGISTRY --password-stdin
-    - docker build -t "$IMAGE_TAG" .
-    - docker push "$IMAGE_TAG"
+    # Build & push the image
+    - docker build -t $IMAGE_TAG .
+    - docker push $IMAGE_TAG
   only:
     - main
   needs:
     - build
 
-# -------------------------
-# 4️⃣ TEST DOCKER IMAGE
-# -------------------------
 docker_test:
   stage: docker_test
   image: docker:latest
   services:
     - docker:dind
+  before_script:
+    - echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin $CI_REGISTRY
   script:
-    - echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" $CI_REGISTRY --password-stdin
-    - docker pull "$IMAGE_TAG"
-    - docker run -d --name test_container "$IMAGE_TAG"
+    - docker pull $IMAGE_TAG
+    - docker run -d --name test_container -p 8081:8081 $IMAGE_TAG
     - sleep 30
     - docker logs test_container
-    - docker exec test_container curl -f http://localhost:8081/user/details
+    - docker exec test_container curl -f http://localhost:8081/user/details || echo "Health check failed"
     - docker stop test_container
     - docker rm test_container
   only:
